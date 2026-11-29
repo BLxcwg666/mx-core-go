@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/mx-space/core/internal/modules/gateway/webhook"
 	pkgredis "github.com/mx-space/core/internal/pkg/redis"
 	redis "github.com/redis/go-redis/v9"
@@ -29,6 +30,7 @@ func NewHub(rc *pkgredis.Client, logger *zap.Logger, adminTokenValidator func(st
 		broadcast:           make(chan Message, 256),
 		register:            make(chan clientMeta, 256),
 		unregister:          make(chan clientMeta, 256),
+		instanceID:          uuid.NewString(),
 		rc:                  rc,
 		logger:              logger,
 		sio:                 sio,
@@ -58,6 +60,7 @@ func (h *Hub) Run(ctx context.Context) {
 
 		case msg := <-h.broadcast:
 			h.deliver(msg)
+			msg.Origin = h.instanceID
 			channel := redisChanPublic
 			if msg.Room == RoomAdmin {
 				channel = redisChanAdmin

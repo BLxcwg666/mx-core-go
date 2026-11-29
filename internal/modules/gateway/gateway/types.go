@@ -39,6 +39,8 @@ type Message struct {
 	Payload interface{} `json:"payload"`
 	Code    *int        `json:"code,omitempty"`
 	Room    string      `json:"room,omitempty"`
+	// Origin identifies the publishing process so its own Redis echo is not delivered twice.
+	Origin string `json:"origin,omitempty"`
 }
 
 type gatewayPayload struct {
@@ -82,6 +84,7 @@ type Hub struct {
 	register   chan clientMeta
 	unregister chan clientMeta
 
+	instanceID          string
 	rc                  *pkgredis.Client
 	logger              *zap.Logger
 	sio                 *socketio.Server

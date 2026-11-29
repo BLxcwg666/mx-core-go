@@ -48,6 +48,9 @@ func (h *Hub) subscribeRedis(ctx context.Context) {
 			if err := json.Unmarshal([]byte(redisMsg.Payload), &msg); err != nil {
 				continue
 			}
+			if msg.Origin == h.instanceID {
+				continue
+			}
 			h.deliver(msg)
 		}
 	}
