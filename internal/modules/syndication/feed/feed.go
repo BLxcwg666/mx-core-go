@@ -2,6 +2,7 @@ package feed
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -29,6 +30,7 @@ type feedItem struct {
 	Link    string
 	GUID    string
 	PubDate time.Time
+	Updated time.Time
 	Content string
 }
 
@@ -40,12 +42,12 @@ func renderFeed(c *gin.Context, db *gorm.DB, cfgSvc *configs.Service, feedType s
 	}
 
 	var posts []models.PostModel
-	db.Where("is_published = ?", true).
+	db.Preload("Category").Where("is_published = ?", true).
 		Order("created_at DESC").
 		Limit(20).
 		Find(&posts)
 
-	webURL := cfg.URL.WebURL
+	webURL := strings.TrimRight(cfg.URL.WebURL, "/")
 	siteTitle := cfg.SEO.Title
 	siteDesc := cfg.SEO.Description
 
@@ -53,9 +55,10 @@ func renderFeed(c *gin.Context, db *gorm.DB, cfgSvc *configs.Service, feedType s
 	for i, p := range posts {
 		items[i] = feedItem{
 			Title:   p.Title,
-			Link:    fmt.Sprintf("%s/posts/%s", webURL, p.Slug),
+			Link:    webURL + p.Path(),
 			GUID:    p.ID,
 			PubDate: p.CreatedAt,
+			Updated: models.LastModified(p.CreatedAt, p.UpdatedAt),
 			Content: p.Text,
 		}
 	}
@@ -118,7 +121,7 @@ func buildAtom(title, desc, link string, items []feedItem) string {
     <content type="html"><![CDATA[%s]]></content>
   </entry>
 `, escapeXML(item.Title), escapeXML(item.Link), item.GUID,
-			item.PubDate.Format(time.RFC3339), item.Content)
+			item.Updated.Format(time.RFC3339), item.Content)
 	}
 
 	xml += `</feed>`

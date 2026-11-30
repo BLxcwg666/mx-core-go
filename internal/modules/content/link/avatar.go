@@ -60,7 +60,7 @@ func (h *Handler) internalizeAvatar(l *models.LinkModel, apiBase string) bool {
 		return false
 	}
 	local := apiBase + "/objects/avatar/" + name
-	if err := h.svc.db.Model(&models.LinkModel{}).Where("id = ?", l.ID).Update("avatar", local).Error; err != nil {
+	if err := h.svc.db.Model(&models.LinkModel{}).Where("id = ?", l.ID).UpdateColumn("avatar", local).Error; err != nil {
 		return false
 	}
 	l.Avatar = local

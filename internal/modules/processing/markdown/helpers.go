@@ -74,14 +74,16 @@ func parseMetaDates(meta *importMeta) (time.Time, time.Time) {
 		created = now
 	}
 
+	// Also covers a missing/unparsable `updated`, and one earlier than `date`.
 	updated := parseTime(meta.Updated)
-	if updated.IsZero() {
+	if updated.Before(created) {
 		updated = created
 	}
 	return created, updated
 }
 
-// parseTime attempts several common date/time layouts.
+// parseTime attempts several common date/time layouts. A value without a zone is the site's local
+// time (front matter written by Hexo and similar), not UTC.
 func parseTime(raw string) time.Time {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -91,11 +93,13 @@ func parseTime(raw string) time.Time {
 	layouts := []string{
 		time.RFC3339Nano,
 		time.RFC3339,
+		"2006-01-02T15:04:05",
 		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
 		"2006-01-02",
 	}
 	for _, layout := range layouts {
-		if parsed, err := time.Parse(layout, raw); err == nil {
+		if parsed, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
 			return parsed
 		}
 	}

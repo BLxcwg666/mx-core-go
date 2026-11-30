@@ -2,10 +2,12 @@ package models
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Base is the base model for all entities.
@@ -40,6 +42,27 @@ func ApplyUpdates(tx *gorm.DB, updates map[string]interface{}) error {
 		return nil
 	}
 	return tx.Updates(updates).Error
+}
+
+// ContentEdited reports whether updates change one of the given content columns (column -> current
+// value). Only such a change is an edit that moves `modified`; pinning, publishing, re-categorizing
+// and other bookkeeping are not.
+func ContentEdited(updates map[string]interface{}, current map[string]interface{}) bool {
+	for column, old := range current {
+		if v, ok := updates[column]; ok && fmt.Sprint(v) != fmt.Sprint(old) {
+			return true
+		}
+	}
+	return false
+}
+
+// UpdateOmits is the Omit list for updating a content row: preloaded associations are never written
+// back (GORM would upsert them and restore the old foreign keys), and updated_at is only touched by an edit.
+func UpdateOmits(edited bool) []string {
+	if edited {
+		return []string{clause.Associations}
+	}
+	return []string{clause.Associations, "updated_at"}
 }
 
 func (b *Base) BeforeCreate(tx *gorm.DB) error {

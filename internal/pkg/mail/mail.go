@@ -567,15 +567,16 @@ type CommentNotifyData struct {
 	SiteName     string
 
 	// Only used by custom templates.
-	Avatar     string
-	Location   string
-	IsWhispers bool
-	Created    time.Time
-	RefID      string
-	RefText    string
-	RefCreated time.Time
-	OwnerMail  string
-	OwnerURL   string
+	Avatar      string
+	Location    string
+	IsWhispers  bool
+	Created     time.Time
+	RefID       string
+	RefText     string
+	RefCreated  time.Time
+	RefModified *time.Time
+	OwnerMail   string
+	OwnerURL    string
 }
 
 // SubscribeVerifyData is the data for subscription verification emails.

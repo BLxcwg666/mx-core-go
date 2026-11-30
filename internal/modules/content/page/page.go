@@ -222,7 +222,10 @@ func (s *Service) Update(id string, dto *UpdatePageDTO) (*models.PageModel, erro
 		}
 		updates["images"] = string(encodedImages)
 	}
-	if err := models.ApplyUpdates(s.db.Model(p), updates); err != nil {
+	edited := models.ContentEdited(updates, map[string]interface{}{
+		"title": p.Title, "text": p.Text, "slug": p.Slug, "subtitle": p.Subtitle,
+	})
+	if err := models.ApplyUpdates(s.db.Model(p).Omit(models.UpdateOmits(edited)...), updates); err != nil {
 		return nil, err
 	}
 	if oldSlug != "" && s.slugTracker != nil {

@@ -425,7 +425,10 @@ func (s *Service) Update(id string, dto *UpdatePostDTO) (*models.PostModel, erro
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if len(updates) > 0 {
-			if err := tx.Model(post).Omit(clause.Associations).Updates(updates).Error; err != nil {
+			edited := models.ContentEdited(updates, map[string]interface{}{
+				"title": post.Title, "text": post.Text, "slug": post.Slug, "summary": post.Summary,
+			})
+			if err := tx.Model(post).Omit(models.UpdateOmits(edited)...).Updates(updates).Error; err != nil {
 				return err
 			}
 		}

@@ -2,6 +2,7 @@ package sitemap
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -36,7 +37,7 @@ func buildSitemap(db *gorm.DB, cfgSvc *configs.Service) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	base := cfg.URL.WebURL
+	base := strings.TrimRight(cfg.URL.WebURL, "/")
 
 	var urls []sitemapURL
 
@@ -46,10 +47,10 @@ func buildSitemap(db *gorm.DB, cfgSvc *configs.Service) (string, error) {
 	})
 
 	var posts []models.PostModel
-	db.Where("is_published = ?", true).Select("slug, created_at, updated_at").Find(&posts)
+	db.Preload("Category").Where("is_published = ?", true).Select("id, slug, category_id, created_at, updated_at").Find(&posts)
 	for _, p := range posts {
 		urls = append(urls, sitemapURL{
-			Loc:        fmt.Sprintf("%s/posts/%s", base, p.Slug),
+			Loc:        base + p.Path(),
 			LastMod:    models.LastModified(p.CreatedAt, p.UpdatedAt),
 			ChangeFreq: "weekly",
 			Priority:   0.8,
@@ -57,7 +58,7 @@ func buildSitemap(db *gorm.DB, cfgSvc *configs.Service) (string, error) {
 	}
 
 	var notes []models.NoteModel
-	db.Where("is_published = ?", true).Select("n_id, created_at, updated_at").Find(&notes)
+	db.Scopes(models.PublicNoteScope).Select("n_id, created_at, updated_at").Find(&notes)
 	for _, n := range notes {
 		urls = append(urls, sitemapURL{
 			Loc:        fmt.Sprintf("%s/notes/%d", base, n.NID),

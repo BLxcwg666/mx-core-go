@@ -93,11 +93,11 @@ func (s *Service) OnCommentCreate(cm *models.CommentModel, sendOwnerEmail bool) 
 
 	// Email notification to admin.
 	if sendOwnerEmail && cfg.MailOptions.Enable && masterMail != "" {
-		refTitle := s.getRefTitle(cm.RefType, cm.RefID)
+		ref := s.getRefInfo(cm.RefType, cm.RefID)
 		articleURL := s.buildCommentURL(cfg, cm.RefType, cm.RefID, cm.ID)
 		sender := s.newMailSender(cfg)
 		_ = sender.SendCommentNotify(masterMail, pkgmail.CommentNotifyData{
-			Title:        refTitle,
+			Title:        ref.Title,
 			Content:      cm.Text,
 			Author:       cm.Author,
 			Mail:         cm.Mail,
@@ -114,6 +114,9 @@ func (s *Service) OnCommentCreate(cm *models.CommentModel, sendOwnerEmail bool) 
 			IsWhispers:   cm.IsWhispers,
 			Created:      cm.CreatedAt,
 			RefID:        cm.RefID,
+			RefText:      ref.Text,
+			RefCreated:   ref.Created,
+			RefModified:  ref.Modified,
 			OwnerMail:    masterMail,
 			OwnerURL:     s.getMasterURL(),
 		})
@@ -136,7 +139,7 @@ func (s *Service) OnMasterReply(reply *models.CommentModel, parent *models.Comme
 	parentMail := strings.TrimSpace(parent.Mail)
 	if cfg.MailOptions.Enable && parentMail != "" {
 		master, masterMail, masterAvatar := s.getMasterInfo()
-		refTitle := s.getRefTitle(reply.RefType, reply.RefID)
+		refTitle := s.getRefInfo(reply.RefType, reply.RefID).Title
 		articleURL := s.buildCommentURL(cfg, reply.RefType, reply.RefID, reply.ID)
 		sender := s.newMailSender(cfg)
 		_ = sender.SendReplyNotify(parentMail, pkgmail.ReplyNotifyData{
@@ -182,7 +185,7 @@ func (s *Service) OnPostCreate(post *models.PostModel) {
 		go s.summaryHook(post.ID)
 	}
 	detailURL := s.buildPostURL(cfg, post)
-	s.sendNewsletter(cfg, post.Title, post.Text, detailURL, subscribe.SubscribePostCreateBit)
+	s.sendNewsletter(cfg, post.ID, post.Title, post.Text, post.CreatedAt, detailURL, subscribe.SubscribePostCreateBit)
 }
 
 // OnNoteCreate is called when a new note is published.
@@ -218,10 +221,10 @@ func (s *Service) OnNoteCreate(note *models.NoteModel) {
 	if s.summaryHook != nil {
 		go s.summaryHook(note.ID)
 	}
-	s.sendNewsletter(cfg, note.Title, note.Text, detailURL, subscribe.SubscribeNoteCreateBit)
+	s.sendNewsletter(cfg, note.ID, note.Title, note.Text, note.CreatedAt, detailURL, subscribe.SubscribeNoteCreateBit)
 }
 
-func (s *Service) sendNewsletter(cfg *config.FullConfig, title, text, detailURL string, bit int) {
+func (s *Service) sendNewsletter(cfg *config.FullConfig, refID, title, text string, created time.Time, detailURL string, bit int) {
 	if !cfg.MailOptions.Enable || !cfg.FeatureList.EmailSubscribe {
 		return
 	}
@@ -259,6 +262,8 @@ func (s *Service) sendNewsletter(cfg *config.FullConfig, title, text, detailURL 
 			SiteName:          cfg.SEO.Title,
 			SubscriberEmail:   sub.Email,
 			SubscriberBitmask: sub.Subscribe,
+			RefID:             refID,
+			Created:           created,
 		})
 	}
 }
@@ -343,26 +348,42 @@ func (s *Service) getMasterInfo() (name, mail, avatar string) {
 	return
 }
 
-// getRefTitle fetches the title of the referenced content.
-func (s *Service) getRefTitle(refType models.RefType, refID string) string {
+// refInfo is the referenced content as exposed to mail templates (aggregate.post).
+type refInfo struct {
+	Title    string
+	Text     string
+	Created  time.Time
+	Modified *time.Time
+}
+
+// getRefInfo fetches the referenced content of a comment.
+func (s *Service) getRefInfo(refType models.RefType, refID string) refInfo {
+	var row struct {
+		Title     string
+		Text      string
+		CreatedAt time.Time
+		UpdatedAt time.Time
+	}
+	var model interface{}
 	switch refType {
 	case models.RefTypePost:
-		var post models.PostModel
-		if err := s.db.Select("title").First(&post, "id = ?", refID).Error; err == nil {
-			return post.Title
-		}
+		model = &models.PostModel{}
 	case models.RefTypeNote:
-		var note models.NoteModel
-		if err := s.db.Select("title").First(&note, "id = ?", refID).Error; err == nil {
-			return note.Title
-		}
+		model = &models.NoteModel{}
 	case models.RefTypePage:
-		var page models.PageModel
-		if err := s.db.Select("title").First(&page, "id = ?", refID).Error; err == nil {
-			return page.Title
-		}
+		model = &models.PageModel{}
+	default:
+		return refInfo{Title: "未知内容"}
 	}
-	return "未知内容"
+	if err := s.db.Model(model).Select("title, text, created_at, updated_at").Where("id = ?", refID).Take(&row).Error; err != nil {
+		return refInfo{Title: "未知内容"}
+	}
+	return refInfo{
+		Title:    row.Title,
+		Text:     row.Text,
+		Created:  row.CreatedAt,
+		Modified: models.NullableModified(row.CreatedAt, row.UpdatedAt),
+	}
 }
 
 // buildRefURL constructs a URL to the referenced content item.

@@ -94,7 +94,7 @@ func (s *Service) Apply(dto *ApplyLinkDTO, isAdmin bool) (*models.LinkModel, err
 		case models.LinkBanned:
 			return nil, errLinkDisabled
 		case models.LinkReject, models.LinkOutdate:
-			if updateErr := s.db.Model(&existed).Update("state", models.LinkAudit).Error; updateErr != nil {
+			if updateErr := s.db.Model(&existed).UpdateColumn("state", models.LinkAudit).Error; updateErr != nil {
 				return nil, updateErr
 			}
 			existed.State = models.LinkAudit
@@ -166,7 +166,7 @@ func (s *Service) Approve(id string) (*models.LinkModel, error) {
 	if err != nil || l == nil {
 		return l, err
 	}
-	if err := s.db.Model(l).Update("state", models.LinkPass).Error; err != nil {
+	if err := s.db.Model(l).UpdateColumn("state", models.LinkPass).Error; err != nil {
 		return nil, err
 	}
 	l.State = models.LinkPass

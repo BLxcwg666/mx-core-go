@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 // NoteModel is a diary/note entry.
 type NoteModel struct {
@@ -29,4 +33,10 @@ func (NoteModel) TableName() string { return "notes" }
 type GeoPoint struct {
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
+}
+
+// PublicNoteScope limits a query to notes a visitor may read: published, not password-protected
+// and past their scheduled public_at.
+func PublicNoteScope(tx *gorm.DB) *gorm.DB {
+	return tx.Where("is_published = ? AND (password_hash IS NULL OR password_hash = '') AND (public_at IS NULL OR public_at <= ?)", true, time.Now())
 }

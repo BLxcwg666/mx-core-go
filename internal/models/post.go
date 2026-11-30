@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // StringSlice is a []string that serializes as JSON in MySQL.
 type StringSlice []string
@@ -33,4 +36,14 @@ func (PostModel) TableName() string { return "posts" }
 // Count returns the embedded count object expected by the API.
 func (p PostModel) GetCount() Count {
 	return Count{Read: p.ReadCount, Like: p.LikeCount}
+}
+
+// Path is the site path of the post; a post whose category is missing falls back to "uncategorized".
+// Category must be preloaded.
+func (p PostModel) Path() string {
+	categorySlug := "uncategorized"
+	if p.Category != nil && strings.TrimSpace(p.Category.Slug) != "" {
+		categorySlug = strings.TrimSpace(p.Category.Slug)
+	}
+	return "/posts/" + categorySlug + "/" + p.Slug
 }

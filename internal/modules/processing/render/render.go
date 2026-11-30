@@ -160,14 +160,15 @@ func (h *Handler) loadRenderableByID(id string) (*renderableDocument, error) {
 	}
 
 	var note models.NoteModel
-	if err := h.db.Select("id, title, text, n_id, is_published, password_hash, created_at").First(&note, "id = ?", id).Error; err == nil {
+	if err := h.db.Select("id, title, text, n_id, is_published, password_hash, public_at, created_at").First(&note, "id = ?", id).Error; err == nil {
+		scheduled := note.PublicAt != nil && note.PublicAt.After(time.Now())
 		return &renderableDocument{
 			Type:      "notes",
 			Title:     note.Title,
 			Text:      note.Text,
 			NID:       note.NID,
 			CreatedAt: note.CreatedAt,
-			IsPrivate: !note.IsPublished || strings.TrimSpace(note.Password) != "",
+			IsPrivate: !note.IsPublished || strings.TrimSpace(note.Password) != "" || scheduled,
 		}, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err

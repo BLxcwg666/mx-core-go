@@ -247,7 +247,7 @@ func (h *Handler) auditReason(c *gin.Context) {
 
 	state := *dto.State
 	updates := map[string]interface{}{"state": state}
-	if err := h.svc.db.Model(l).Updates(updates).Error; err != nil {
+	if err := h.svc.db.Model(l).UpdateColumns(updates).Error; err != nil {
 		response.InternalError(c, err)
 		return
 	}
@@ -283,7 +283,7 @@ func (h *Handler) migrateAvatars(c *gin.Context) {
 			continue
 		}
 		resp.Body.Close()
-		h.svc.db.Model(&l).Update("avatar", avatarURL)
+		h.svc.db.Model(&l).UpdateColumn("avatar", avatarURL)
 		updated++
 	}
 

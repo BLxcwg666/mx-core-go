@@ -43,7 +43,7 @@ func ownerTemplateProps(d CommentNotifyData) map[string]interface{} {
 				"id":       d.RefID,
 				"text":     d.RefText,
 				"created":  isoOrNil(d.RefCreated),
-				"modified": nil,
+				"modified": isoOrNilPtr(d.RefModified),
 			},
 			"commentor": map[string]interface{}{
 				"author":     d.Author,
@@ -115,4 +115,11 @@ func newsletterTemplateProps(d NewsletterData) map[string]interface{} {
 			},
 		},
 	}
+}
+
+func isoOrNilPtr(t *time.Time) interface{} {
+	if t == nil {
+		return nil
+	}
+	return isoOrNil(*t)
 }

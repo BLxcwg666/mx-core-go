@@ -3,7 +3,6 @@ package aggregate
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/mx-space/core/internal/models"
 	appconfigs "github.com/mx-space/core/internal/modules/system/core/configs"
@@ -42,8 +41,7 @@ func GetSitemapURLs(db *gorm.DB, cfgSvc *appconfigs.Service) ([]string, error) {
 
 	// Notes
 	var notes []models.NoteModel
-	now := time.Now()
-	if err := db.Where("is_published = ? AND (public_at IS NULL OR public_at <= ?)", true, now).Select("n_id").Find(&notes).Error; err != nil {
+	if err := db.Scopes(models.PublicNoteScope).Select("n_id").Find(&notes).Error; err != nil {
 		return nil, err
 	}
 	for _, n := range notes {

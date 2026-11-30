@@ -60,7 +60,7 @@ func registerCronJobs(sched *pkgcron.Scheduler, db *gorm.DB, runtimeCfg *config.
 				if r.Status == 0 || (r.Status >= http.StatusBadRequest && r.Status != http.StatusForbidden) {
 					updateResult := db.Model(&models.LinkModel{}).
 						Where("id = ? AND state = ?", r.ID, models.LinkPass).
-						Update("state", models.LinkOutdate)
+						UpdateColumn("state", models.LinkOutdate)
 					if updateResult.RowsAffected > 0 {
 						stateChanged = true
 					}
@@ -70,7 +70,7 @@ func registerCronJobs(sched *pkgcron.Scheduler, db *gorm.DB, runtimeCfg *config.
 
 				updateResult := db.Model(&models.LinkModel{}).
 					Where("id = ? AND state = ?", r.ID, models.LinkOutdate).
-					Update("state", models.LinkPass)
+					UpdateColumn("state", models.LinkPass)
 				if updateResult.RowsAffected > 0 {
 					recovered++
 					stateChanged = true

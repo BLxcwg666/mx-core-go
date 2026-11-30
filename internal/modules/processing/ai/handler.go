@@ -482,6 +482,10 @@ func (h *Handler) testProviderConnection(c *gin.Context) {
 // GET /ai/deep-readings/article/:id
 func (h *Handler) getDeepReading(c *gin.Context) {
 	articleID := c.Param("id")
+	if !middleware.IsAuthenticated(c) && !h.svc.ArticleIsPublic(articleID) {
+		response.NotFoundMsg(c, "内容不存在")
+		return
+	}
 	dr, err := h.svc.GetDeepReading(articleID)
 	if err != nil {
 		response.InternalError(c, err)

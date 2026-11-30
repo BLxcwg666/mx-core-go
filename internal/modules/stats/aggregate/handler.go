@@ -250,15 +250,11 @@ func RegisterRoutes(rg *gin.RouterGroup, db *gorm.DB, cfgSvc *configs.Service, h
 		}
 
 		var notes []models.NoteModel
-		if err := db.Where("is_published = ?", true).Find(&notes).Error; err != nil {
+		if err := db.Scopes(models.PublicNoteScope).Find(&notes).Error; err != nil {
 			response.InternalError(c, err)
 			return
 		}
-		now := time.Now()
 		for _, n := range notes {
-			if n.PublicAt != nil && n.PublicAt.After(now) {
-				continue
-			}
 			items = append(items, sitemapItem{
 				URL:         baseURL + "/notes/" + strconv.Itoa(n.NID),
 				PublishedAt: publishedAt(n.CreatedAt, n.UpdatedAt),

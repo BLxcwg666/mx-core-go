@@ -13,7 +13,6 @@ import (
 	"github.com/mx-space/core/internal/pkg/response"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type Service struct {
@@ -393,7 +392,8 @@ func (s *Service) Update(id string, dto *UpdateNoteDTO) (*models.NoteModel, erro
 		}
 	}
 
-	if err := models.ApplyUpdates(s.db.Model(note).Omit(clause.Associations), updates); err != nil {
+	edited := models.ContentEdited(updates, map[string]interface{}{"title": note.Title, "text": note.Text})
+	if err := models.ApplyUpdates(s.db.Model(note).Omit(models.UpdateOmits(edited)...), updates); err != nil {
 		return nil, err
 	}
 	return s.GetByID(note.ID)

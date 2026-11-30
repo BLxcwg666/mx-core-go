@@ -261,7 +261,7 @@ func (s *Service) Publish(id string) (string, error) {
 				}
 				updates["images"] = string(raw)
 			}
-			if err := s.db.Model(&models.PostModel{}).Where("id = ?", *d.RefID).Updates(updates).Error; err != nil {
+			if err := applyDraftToRef(s.db, &models.PostModel{}, *d.RefID, updates); err != nil {
 				return "", err
 			}
 			targetID = *d.RefID
@@ -272,7 +272,7 @@ func (s *Service) Publish(id string) (string, error) {
 	case models.DraftRefNote:
 		if d.RefID != nil {
 			updates := map[string]interface{}{"title": d.Title, "text": d.Text}
-			if err := s.db.Model(&models.NoteModel{}).Where("id = ?", *d.RefID).Updates(updates).Error; err != nil {
+			if err := applyDraftToRef(s.db, &models.NoteModel{}, *d.RefID, updates); err != nil {
 				return "", err
 			}
 			targetID = *d.RefID
@@ -283,7 +283,7 @@ func (s *Service) Publish(id string) (string, error) {
 	case models.DraftRefPage:
 		if d.RefID != nil {
 			updates := map[string]interface{}{"title": d.Title, "text": d.Text}
-			if err := s.db.Model(&models.PageModel{}).Where("id = ?", *d.RefID).Updates(updates).Error; err != nil {
+			if err := applyDraftToRef(s.db, &models.PageModel{}, *d.RefID, updates); err != nil {
 				return "", err
 			}
 			targetID = *d.RefID
@@ -295,7 +295,7 @@ func (s *Service) Publish(id string) (string, error) {
 		return "", fmt.Errorf("unknown ref_type: %s", d.RefType)
 	}
 
-	s.db.Model(d).Omit(clause.Associations).Update("published_version", d.Version)
+	s.db.Model(d).Omit(clause.Associations).UpdateColumn("published_version", d.Version)
 
 	return targetID, nil
 }
@@ -560,4 +560,18 @@ func (s *Service) pruneHistory(draftID string) {
 		return
 	}
 	s.db.Where("draft_id = ? AND id NOT IN ?", draftID, keep).Delete(&models.DraftHistoryModel{})
+}
+
+// applyDraftToRef writes a published draft into its post/note/page. Re-publishing unchanged
+// title/text is not an edit, so updated_at only moves when the content actually differs.
+func applyDraftToRef(db *gorm.DB, model interface{}, id string, updates map[string]interface{}) error {
+	var current struct {
+		Title string
+		Text  string
+	}
+	if err := db.Model(model).Select("title, text").Where("id = ?", id).Take(&current).Error; err != nil {
+		return err
+	}
+	edited := models.ContentEdited(updates, map[string]interface{}{"title": current.Title, "text": current.Text})
+	return db.Model(model).Omit(models.UpdateOmits(edited)...).Where("id = ?", id).Updates(updates).Error
 }
