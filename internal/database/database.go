@@ -142,7 +142,16 @@ func migrate(db *gorm.DB) error {
 		}
 	}
 
-	return nil
+	return backfillUserLastSeen(db)
+}
+
+// backfillUserLastSeen seeds users.last_seen_* from session activity, so after upgrading the
+// first "上次登录" shows real recent activity instead of the legacy password-login record.
+func backfillUserLastSeen(db *gorm.DB) error {
+	return db.Exec(`UPDATE users SET
+		last_seen_ip = (SELECT COALESCE(NULLIF(s.last_seen_ip, ''), s.ip) FROM user_sessions s WHERE s.user_id = users.id ORDER BY s.updated_at DESC LIMIT 1),
+		last_seen_at = (SELECT MAX(s.updated_at) FROM user_sessions s WHERE s.user_id = users.id)
+		WHERE last_seen_at IS NULL`).Error
 }
 
 // dropSoftDelete removes the legacy deleted_at column. Rows that were soft-deleted are purged first,

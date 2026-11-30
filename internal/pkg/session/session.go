@@ -18,9 +18,9 @@ const (
 	visitGap = 30 * time.Minute
 )
 
-// Issue creates a DB session and signs a JWT bound to that session.
+// Issue creates a DB session for a fresh login and signs a JWT bound to that session.
 func Issue(db *gorm.DB, userID, ip, ua string, ttl time.Duration) (string, *models.UserSession, error) {
-	return issue(db, userID, ip, ua, ttl, nil)
+	return issue(db, userID, ip, ua, ttl, nil, true)
 }
 
 // Rotate replaces prevSessionID with a fresh session that keeps the original login time and IP,
@@ -33,10 +33,10 @@ func Rotate(db *gorm.DB, userID, prevSessionID, ip, ua string, ttl time.Duration
 			prev = &s
 		}
 	}
-	return issue(db, userID, ip, ua, ttl, prev)
+	return issue(db, userID, ip, ua, ttl, prev, false)
 }
 
-func issue(db *gorm.DB, userID, ip, ua string, ttl time.Duration, prev *models.UserSession) (string, *models.UserSession, error) {
+func issue(db *gorm.DB, userID, ip, ua string, ttl time.Duration, prev *models.UserSession, login bool) (string, *models.UserSession, error) {
 	if ttl <= 0 {
 		ttl = DefaultTTL
 	}
@@ -69,7 +69,7 @@ func issue(db *gorm.DB, userID, ip, ua string, ttl time.Duration, prev *models.U
 		_ = db.Delete(s).Error
 		return "", nil, err
 	}
-	recordActivity(db, userID, ip, now)
+	recordActivity(db, userID, ip, now, login)
 	return token, s, nil
 }
 
@@ -103,20 +103,25 @@ func Touch(db *gorm.DB, userID, sessionID, ip string) {
 		Where("(updated_at < ? OR last_seen_ip IS NULL OR last_seen_ip <> ?)", now.Add(-touchInterval), ip).
 		Updates(map[string]interface{}{"updated_at": now, "last_seen_ip": ip})
 	if res.Error == nil && res.RowsAffected > 0 {
-		recordActivity(db, userID, ip, now)
+		recordActivity(db, userID, ip, now, false)
 	}
 }
 
-// recordActivity keeps users.last_seen_* as the current visit and, once visitGap has passed,
-// rolls the finished visit into users.last_login_*, which is what the admin shows as "上次登录".
-// Without the roll, a 30-day session would leave that value stuck at the original login.
-func recordActivity(db *gorm.DB, userID, ip string, now time.Time) {
+// recordActivity keeps users.last_seen_* as the current visit and, when a new visit starts,
+// rolls the finished one into users.last_login_*, which is what the admin shows as "上次登录".
+// A new visit is an explicit login or any activity after visitGap of idleness; without the
+// idle rule, a 30-day session would leave that value stuck at the original login.
+func recordActivity(db *gorm.DB, userID, ip string, now time.Time, login bool) {
+	rollBefore := now.Add(-visitGap)
+	if login {
+		rollBefore = now
+	}
 	// MySQL evaluates single-table UPDATE assignments left to right, so last_login_* must be
 	// assigned from last_seen_* before last_seen_* is overwritten. Do not reorder.
 	res := db.Exec(
 		"UPDATE users SET last_login_time = last_seen_at, last_login_ip = last_seen_ip, last_seen_at = ?, last_seen_ip = ? "+
 			"WHERE id = ? AND last_seen_at IS NOT NULL AND last_seen_at < ?",
-		now, ip, userID, now.Add(-visitGap),
+		now, ip, userID, rollBefore,
 	)
 	if res.Error != nil || res.RowsAffected > 0 {
 		return
