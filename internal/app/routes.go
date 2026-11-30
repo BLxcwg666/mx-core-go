@@ -269,7 +269,7 @@ func (a *App) registerRoutes(rc *pkgredis.Client) {
 	post.NewHandler(postSvc, notifySvc, webhookSvc, macroSvc, a.hub).RegisterRoutes(api, authMW)
 	note.NewHandler(note.NewService(db), notifySvc, webhookSvc, macroSvc, a.hub).RegisterRoutes(api, authMW)
 	page.NewHandler(pageSvc, a.hub, webhookSvc, macroSvc).RegisterRoutes(api, authMW)
-	recently.NewHandler(recently.NewService(db), cfgSvc, a.hub, webhookSvc).RegisterRoutes(api, authMW)
+	recently.NewHandler(recently.NewService(db, rc.Raw()), cfgSvc, a.hub, webhookSvc).RegisterRoutes(api, authMW)
 	draft.NewHandler(draft.NewService(db), webhookSvc).RegisterRoutes(api, authMW)
 
 	// Taxonomy
@@ -354,6 +354,9 @@ func httpCacheSkipPaths(apiPrefix string) []string {
 	return []string{
 		p + "/uptime",
 		p + "/like_this",
+		// GET but mutating: a cached response would swallow other visitors' votes.
+		p + "/recently/attitude/*",
+		p + "/shorthand/attitude/*",
 		p + "/clean_cache",
 		p + "/clean_catch",
 		p + "/clean_redis",

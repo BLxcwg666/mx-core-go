@@ -1,7 +1,9 @@
 package recently
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -13,10 +15,44 @@ import (
 	appconfigs "github.com/mx-space/core/internal/modules/system/core/configs"
 	"github.com/mx-space/core/internal/pkg/pagination"
 	"github.com/mx-space/core/internal/pkg/response"
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-var errRecentlyRefModelNotFound = errors.New("ref model not found")
+var (
+	errRecentlyRefModelNotFound = errors.New("ref model not found")
+	errRecentlyNotFound         = errors.New("recently not found")
+)
+
+// AttitudeResult mirrors RecentlyAttitudeResultEnum in @mx-space/api-client.
+type AttitudeResult int
+
+const (
+	AttitudeInc AttitudeResult = 1
+	AttitudeDec AttitudeResult = -1
+)
+
+const (
+	attitudeUp   = "up"
+	attitudeDown = "down"
+)
+
+func attitudeKey(id string) string { return "mx:recently:attitude:" + id }
+
+// attitudeScript atomically toggles one visitor's attitude and returns the
+// previous one ("" when none), so concurrent clicks from the same IP can never
+// be counted twice. Repeating the same attitude cancels it; the other one
+// switches to it — the same semantics as the original mx-core.
+var attitudeScript = redis.NewScript(`
+local prev = redis.call('HGET', KEYS[1], ARGV[1])
+if prev == ARGV[2] then
+  redis.call('HDEL', KEYS[1], ARGV[1])
+else
+  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+end
+return prev or ''
+`)
 
 type CreateRecentlyDTO struct {
 	Content      string          `json:"content"       binding:"required"`
@@ -63,9 +99,12 @@ func toResponse(r *models.RecentlyModel) recentlyResponse {
 	}
 }
 
-type Service struct{ db *gorm.DB }
+type Service struct {
+	db  *gorm.DB
+	rdb *redis.Client
+}
 
-func NewService(db *gorm.DB) *Service { return &Service{db: db} }
+func NewService(db *gorm.DB, rdb *redis.Client) *Service { return &Service{db: db, rdb: rdb} }
 
 type commentCount struct {
 	RefID string `gorm:"column:ref_id"`
@@ -207,6 +246,9 @@ func (s *Service) Delete(id string) error {
 	if result.RowsAffected == 0 {
 		return gorm.ErrRecordNotFound
 	}
+	if err := s.rdb.Del(context.Background(), attitudeKey(id)).Err(); err != nil {
+		zap.L().Named("RecentlyService").Warn("delete attitude records failed", zap.String("id", id), zap.Error(err))
+	}
 	return models.DeleteCommentsByRef(s.db, models.RefTypeRecently, id)
 }
 
@@ -243,13 +285,71 @@ func (s *Service) Update(id string, dto *UpdateRecentlyDTO) (*models.RecentlyMod
 	return s.GetByID(id)
 }
 
-func (s *Service) Vote(id string, up bool) error {
-	col := "down_count"
-	if up {
-		col = "up_count"
+// Attitude records the visitor's (keyed by IP) attitude and returns the result
+// together with the updated item.
+func (s *Service) Attitude(ctx context.Context, id, ip string, up bool) (AttitudeResult, *models.RecentlyModel, error) {
+	r, err := s.GetByID(id)
+	if err != nil {
+		return 0, nil, err
 	}
-	return s.db.Model(&models.RecentlyModel{}).Where("id = ?", id).
-		UpdateColumn(col, gorm.Expr(col+" + 1")).Error
+	if r == nil {
+		return 0, nil, errRecentlyNotFound
+	}
+
+	attitude, col, other := attitudeDown, "down_count", "up_count"
+	if up {
+		attitude, col, other = attitudeUp, "up_count", "down_count"
+	}
+
+	key := attitudeKey(id)
+	prev, err := attitudeScript.Run(ctx, s.rdb, []string{key}, ip, attitude).Text()
+	if err != nil {
+		return 0, nil, fmt.Errorf("attitude state: %w", err)
+	}
+
+	incr := func(column string) interface{} { return gorm.Expr(column + " + 1") }
+	decr := func(column string) interface{} {
+		return gorm.Expr("CASE WHEN " + column + " > 0 THEN " + column + " - 1 ELSE 0 END")
+	}
+
+	result := AttitudeInc
+	updates := map[string]interface{}{}
+	switch prev {
+	case "":
+		updates[col] = incr(col)
+	case attitude:
+		updates[col] = decr(col)
+		result = AttitudeDec
+	default:
+		updates[col] = incr(col)
+		updates[other] = decr(other)
+	}
+
+	if err := s.db.Model(&models.RecentlyModel{}).Where("id = ?", id).UpdateColumns(updates).Error; err != nil {
+		s.restoreAttitude(ctx, key, ip, prev)
+		return 0, nil, err
+	}
+
+	r, err = s.GetByID(id)
+	if err != nil {
+		return 0, nil, err
+	}
+	if r == nil {
+		return 0, nil, errRecentlyNotFound
+	}
+	return result, r, nil
+}
+
+func (s *Service) restoreAttitude(ctx context.Context, key, ip, prev string) {
+	var err error
+	if prev == "" {
+		err = s.rdb.HDel(ctx, key, ip).Err()
+	} else {
+		err = s.rdb.HSet(ctx, key, ip, prev).Err()
+	}
+	if err != nil {
+		zap.L().Named("RecentlyService").Warn("restore attitude state failed", zap.String("key", key), zap.Error(err))
+	}
 }
 
 func (s *Service) resolveRefTypeByID(refID string) (*models.RefType, error) {
@@ -398,10 +498,14 @@ func (h *Handler) get(c *gin.Context) {
 		response.NotFoundMsg(c, "内容不存在")
 		return
 	}
+	response.OK(c, h.responseWithComments(r))
+}
+
+func (h *Handler) responseWithComments(r *models.RecentlyModel) recentlyResponse {
 	resp := toResponse(r)
 	cnt, _ := h.svc.CountCommentsByRefID(r.ID, h.shouldAuditComment())
 	resp.Comments = cnt
-	response.OK(c, resp)
+	return resp
 }
 
 func (h *Handler) listAll(c *gin.Context) {
@@ -428,26 +532,19 @@ func (h *Handler) latest(c *gin.Context) {
 		response.NotFoundMsg(c, "内容不存在")
 		return
 	}
-	resp := toResponse(r)
-	cnt, _ := h.svc.CountCommentsByRefID(r.ID, h.shouldAuditComment())
-	resp.Comments = cnt
-	response.OK(c, resp)
+	response.OK(c, h.responseWithComments(r))
 }
 
 func (h *Handler) voteUp(c *gin.Context) {
-	if err := h.svc.Vote(c.Param("id"), true); err != nil {
-		response.InternalError(c, err)
-		return
+	if _, _, ok := h.applyAttitude(c, true); ok {
+		response.NoContent(c)
 	}
-	response.NoContent(c)
 }
 
 func (h *Handler) voteDown(c *gin.Context) {
-	if err := h.svc.Vote(c.Param("id"), false); err != nil {
-		response.InternalError(c, err)
-		return
+	if _, _, ok := h.applyAttitude(c, false); ok {
+		response.NoContent(c)
 	}
-	response.NoContent(c)
 }
 
 func (h *Handler) attitude(c *gin.Context) {
@@ -456,11 +553,29 @@ func (h *Handler) attitude(c *gin.Context) {
 		response.BadRequest(c, "attitude must be up|down|0|1")
 		return
 	}
-	if err := h.svc.Vote(c.Param("id"), isUp); err != nil {
-		response.InternalError(c, err)
+	result, r, ok := h.applyAttitude(c, isUp)
+	if !ok {
 		return
 	}
-	response.OK(c, gin.H{"code": 1})
+	response.OK(c, gin.H{"code": result, "up": r.UpCount, "down": r.DownCount})
+}
+
+func (h *Handler) applyAttitude(c *gin.Context, up bool) (AttitudeResult, *models.RecentlyModel, bool) {
+	result, r, err := h.svc.Attitude(c.Request.Context(), c.Param("id"), c.ClientIP(), up)
+	if err != nil {
+		if errors.Is(err, errRecentlyNotFound) {
+			response.NotFoundMsg(c, "内容不存在")
+		} else {
+			response.InternalError(c, err)
+		}
+		return 0, nil, false
+	}
+	// Socket only: a webhook per vote would make consumers revalidate public
+	// content on every click.
+	if h.hub != nil {
+		h.hub.BroadcastPublic("RECENTLY_UPDATE", h.responseWithComments(r))
+	}
+	return result, r, true
 }
 
 func parseAttitude(raw string) (isUp bool, ok bool) {
@@ -532,11 +647,12 @@ func (h *Handler) update(c *gin.Context) {
 		response.NotFoundMsg(c, "内容不存在")
 		return
 	}
+	resp := h.responseWithComments(r)
 	if h.hub != nil {
-		h.hub.BroadcastPublic("RECENTLY_UPDATE", toResponse(r))
+		h.hub.BroadcastPublic("RECENTLY_UPDATE", resp)
 	}
 	if h.webhook != nil {
-		h.webhook.DispatchScoped("RECENTLY_UPDATE", toResponse(r), webhook.ScopeToSystem|webhook.ScopeToVisitor)
+		h.webhook.DispatchScoped("RECENTLY_UPDATE", resp, webhook.ScopeToSystem|webhook.ScopeToVisitor)
 	}
-	response.OK(c, toResponse(r))
+	response.OK(c, resp)
 }
