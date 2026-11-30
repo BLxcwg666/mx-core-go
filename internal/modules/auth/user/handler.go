@@ -263,7 +263,7 @@ func (h *Handler) loginWithToken(c *gin.Context) {
 		return
 	}
 	currentSessionID := middleware.CurrentSessionID(c)
-	token, _, err := sessionpkg.Issue(h.svc.db, userID, c.ClientIP(), c.Request.UserAgent(), sessionpkg.DefaultTTL)
+	token, _, err := sessionpkg.Rotate(h.svc.db, userID, currentSessionID, c.ClientIP(), c.Request.UserAgent(), sessionpkg.DefaultTTL)
 	if err != nil {
 		response.InternalError(c, err)
 		return
@@ -307,31 +307,44 @@ func (h *Handler) listSessions(c *gin.Context) {
 		return
 	}
 
+	now, clientIP := time.Now(), c.ClientIP()
 	data := make([]gin.H, 0, len(sessions))
 	for _, s := range sessions {
+		current := s.ID == currentSessionID
+		lastSeenAt, lastSeenIP := s.UpdatedAt, s.LastSeenIP
+		if lastSeenIP == "" {
+			lastSeenIP = s.IP
+		}
+		if current {
+			lastSeenAt, lastSeenIP = now, clientIP
+		}
+		// The admin labels `date` as active time for the current session and as login time for the others.
+		date, ip := s.CreatedAt, s.IP
+		if current {
+			date, ip = lastSeenAt, lastSeenIP
+		}
 		data = append(data, gin.H{
-			"id":      s.ID,
-			"ua":      s.UA,
-			"ip":      s.IP,
-			"date":    s.UpdatedAt,
-			"current": s.ID == currentSessionID,
+			"id":           s.ID,
+			"ua":           s.UA,
+			"ip":           ip,
+			"date":         date,
+			"current":      current,
+			"login_at":     s.CreatedAt,
+			"login_ip":     s.IP,
+			"last_seen_at": lastSeenAt,
+			"last_seen_ip": lastSeenIP,
 		})
 	}
 	if len(data) == 0 {
-		var u models.UserModel
-		if err := h.svc.db.Select("id, last_login_time, last_login_ip").First(&u, "id = ?", userID).Error; err == nil {
-			legacyDate := time.Now()
-			if u.LastLoginTime != nil {
-				legacyDate = *u.LastLoginTime
-			}
-			data = append(data, gin.H{
-				"id":      "legacy-current",
-				"ua":      c.Request.UserAgent(),
-				"ip":      u.LastLoginIP,
-				"date":    legacyDate,
-				"current": true,
-			})
-		}
+		data = append(data, gin.H{
+			"id":           "legacy-current",
+			"ua":           c.Request.UserAgent(),
+			"ip":           clientIP,
+			"date":         now,
+			"current":      true,
+			"last_seen_at": now,
+			"last_seen_ip": clientIP,
+		})
 	}
 
 	response.OK(c, gin.H{"data": data})

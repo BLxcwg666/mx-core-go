@@ -3,6 +3,8 @@ package models
 import "time"
 
 // UserModel represents a blog owner/admin.
+// LastLogin* keep their legacy column names but hold the previous visit (last activity before
+// the current one); LastSeen* track the current visit. See session.recordActivity.
 type UserModel struct {
 	Base
 	Username      string        `json:"username"        gorm:"uniqueIndex;not null"`
@@ -15,6 +17,8 @@ type UserModel struct {
 	SocialIDs     string        `json:"-"               gorm:"type:longtext"`
 	LastLoginTime *time.Time    `json:"last_login_time"`
 	LastLoginIP   string        `json:"last_login_ip"`
+	LastSeenAt    *time.Time    `json:"-"`
+	LastSeenIP    string        `json:"-"`
 	APITokens     []APIToken    `json:"api_tokens,omitempty" gorm:"foreignKey:UserID"`
 	OAuth2        []OAuth2Token `json:"oauth2,omitempty"     gorm:"foreignKey:UserID"`
 }

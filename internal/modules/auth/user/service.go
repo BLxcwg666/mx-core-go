@@ -39,7 +39,7 @@ func (s *Service) GetByID(id string) (*models.UserModel, error) {
 
 func (s *Service) Login(username, password, ip, ua string) (string, *models.UserModel, error) {
 	var u models.UserModel
-	if err := s.db.Select("id, username, name, avatar, password, mail, url, introduce, social_ids, last_login_time, last_login_ip").
+	if err := s.db.Select("id, username, name, avatar, password, mail, url, introduce, social_ids").
 		Where("username = ?", username).First(&u).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			time.Sleep(3 * time.Second)
@@ -50,16 +50,12 @@ func (s *Service) Login(username, password, ip, ua string) (string, *models.User
 	if err := bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)); err != nil {
 		return "", nil, errWrongPassword
 	}
-	now := time.Now()
-	s.db.Model(&u).Updates(map[string]interface{}{
-		"last_login_time": now,
-		"last_login_ip":   ip,
-	})
-	u.LastLoginTime = &now
-	u.LastLoginIP = ip
-
 	token, _, err := sessionpkg.Issue(s.db, u.ID, ip, ua, sessionpkg.DefaultTTL)
-	return token, &u, err
+	if err != nil {
+		return "", nil, err
+	}
+	_ = s.db.Select("last_login_time", "last_login_ip").Where("id = ?", u.ID).Take(&u).Error
+	return token, &u, nil
 }
 
 func (s *Service) Register(dto *RegisterDTO) (*models.UserModel, error) {

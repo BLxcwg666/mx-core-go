@@ -29,7 +29,7 @@ func Auth(db *gorm.DB) gin.HandlerFunc {
 		c.Set(ContextKeyUserID, claims.UserID)
 		if claims.SessionID != "" {
 			c.Set(ContextKeySID, claims.SessionID)
-			sessionpkg.Touch(db, claims.UserID, claims.SessionID)
+			sessionpkg.Touch(db, claims.UserID, claims.SessionID, c.ClientIP())
 		}
 		c.Next()
 	}
@@ -42,7 +42,7 @@ func OptionalAuth(db *gorm.DB) gin.HandlerFunc {
 			c.Set(ContextKeyUserID, claims.UserID)
 			if claims.SessionID != "" {
 				c.Set(ContextKeySID, claims.SessionID)
-				sessionpkg.Touch(db, claims.UserID, claims.SessionID)
+				sessionpkg.Touch(db, claims.UserID, claims.SessionID, c.ClientIP())
 			}
 		}
 		c.Next()
