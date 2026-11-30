@@ -83,9 +83,14 @@ type recentlyResponse struct {
 	DownCount    int             `json:"down"`
 	AllowComment bool            `json:"allow_comment"`
 	Comments     int             `json:"comments"`
+	Ref          RefSummary      `json:"ref,omitempty"`
 	Created      time.Time       `json:"created"`
 	Modified     *time.Time      `json:"modified"`
 }
+
+// RefSummary is the referenced post/note/page, trimmed to what clients need to
+// render a title and build its URL (post: category+slug, note: nid, page: slug+order).
+type RefSummary map[string]interface{}
 
 func toResponse(r *models.RecentlyModel) recentlyResponse {
 	modified := models.NullableModified(r.CreatedAt, r.UpdatedAt)
@@ -138,13 +143,54 @@ func (s *Service) CountCommentsByRefIDs(ids []string, shouldAudit bool) (map[str
 	return m, nil
 }
 
-// CountCommentsByRefID counts non-spam comments for a single recently item.
-func (s *Service) CountCommentsByRefID(id string, shouldAudit bool) (int, error) {
-	m, err := s.CountCommentsByRefIDs([]string{id}, shouldAudit)
-	if err != nil {
-		return 0, err
+// LoadPublicRefs returns the referenced contents keyed by ID. Unpublished posts
+// and notes (including scheduled notes not yet public) are left out so their
+// titles never reach visitors.
+func (s *Service) LoadPublicRefs(ids map[models.RefType][]string) (map[string]RefSummary, error) {
+	out := map[string]RefSummary{}
+
+	if postIDs := ids[models.RefTypePost]; len(postIDs) > 0 {
+		var posts []models.PostModel
+		if err := s.db.Preload("Category").Select("id, title, slug, category_id").
+			Where("id IN ? AND is_published = ?", postIDs, true).Find(&posts).Error; err != nil {
+			return nil, err
+		}
+		for _, p := range posts {
+			// Clients build post URLs from the category slug; skip rather than emit a broken link.
+			if p.Category == nil {
+				continue
+			}
+			out[p.ID] = RefSummary{
+				"id": p.ID, "title": p.Title, "slug": p.Slug,
+				"category": RefSummary{"id": p.Category.ID, "name": p.Category.Name, "slug": p.Category.Slug},
+			}
+		}
 	}
-	return m[id], nil
+
+	if noteIDs := ids[models.RefTypeNote]; len(noteIDs) > 0 {
+		var notes []models.NoteModel
+		if err := s.db.Select("id, title, n_id").
+			Where("id IN ? AND is_published = ? AND (public_at IS NULL OR public_at <= ?)", noteIDs, true, time.Now()).
+			Find(&notes).Error; err != nil {
+			return nil, err
+		}
+		for _, n := range notes {
+			// No slug on purpose: clients treat title+slug without order as a post.
+			out[n.ID] = RefSummary{"id": n.ID, "title": n.Title, "nid": n.NID}
+		}
+	}
+
+	if pageIDs := ids[models.RefTypePage]; len(pageIDs) > 0 {
+		var pages []models.PageModel
+		if err := s.db.Select("id, title, slug, order_num").Where("id IN ?", pageIDs).Find(&pages).Error; err != nil {
+			return nil, err
+		}
+		for _, p := range pages {
+			out[p.ID] = RefSummary{"id": p.ID, "title": p.Title, "slug": p.Slug, "order": p.Order}
+		}
+	}
+
+	return out, nil
 }
 
 func (s *Service) List(q pagination.Query) ([]models.RecentlyModel, response.Pagination, error) {
@@ -419,21 +465,64 @@ func (h *Handler) shouldAuditComment() bool {
 	return cfg.CommentOptions.CommentShouldAudit
 }
 
-func (h *Handler) fillCommentCounts(items []recentlyResponse) {
+// enrich fills comment counts and referenced contents in place.
+func (h *Handler) enrich(items []recentlyResponse) {
 	if len(items) == 0 {
 		return
 	}
 	ids := make([]string, len(items))
+	refIDs := map[models.RefType][]string{}
 	for i, item := range items {
 		ids[i] = item.ID
+		if item.RefType != nil && item.RefID != nil && *item.RefID != "" {
+			t := models.RefType(strings.ToLower(string(*item.RefType)))
+			refIDs[t] = append(refIDs[t], *item.RefID)
+		}
 	}
-	counts, err := h.svc.CountCommentsByRefIDs(ids, h.shouldAuditComment())
+
+	if counts, err := h.svc.CountCommentsByRefIDs(ids, h.shouldAuditComment()); err == nil {
+		for i := range items {
+			items[i].Comments = counts[items[i].ID]
+		}
+	} else {
+		zap.L().Named("RecentlyService").Warn("count comments failed", zap.Error(err))
+	}
+
+	if len(refIDs) == 0 {
+		return
+	}
+	refs, err := h.svc.LoadPublicRefs(refIDs)
 	if err != nil {
+		zap.L().Named("RecentlyService").Warn("load refs failed", zap.Error(err))
 		return
 	}
 	for i := range items {
-		items[i].Comments = counts[items[i].ID]
+		if items[i].RefID != nil {
+			if ref, ok := refs[*items[i].RefID]; ok {
+				items[i].Ref = ref
+			}
+		}
 	}
+}
+
+func (h *Handler) detail(r *models.RecentlyModel) recentlyResponse {
+	out := []recentlyResponse{toResponse(r)}
+	h.enrich(out)
+	return out[0]
+}
+
+// NotifyCommentsChanged pushes a recently item's fresh comment count to
+// connected clients. It is the comment module's hook for creates, deletes and
+// state changes, so the count stays consistent with audit/spam rules.
+func (h *Handler) NotifyCommentsChanged(refType models.RefType, refID string) {
+	if h.hub == nil || !strings.EqualFold(string(refType), string(models.RefTypeRecently)) {
+		return
+	}
+	r, err := h.svc.GetByID(refID)
+	if err != nil || r == nil {
+		return
+	}
+	h.hub.BroadcastPublic("RECENTLY_UPDATE", h.detail(r))
 }
 
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup, authMW gin.HandlerFunc) {
@@ -469,7 +558,7 @@ func (h *Handler) list(c *gin.Context) {
 		for i, r := range items {
 			out[i] = toResponse(&r)
 		}
-		h.fillCommentCounts(out)
+		h.enrich(out)
 		response.OK(c, out)
 		return
 	}
@@ -484,7 +573,7 @@ func (h *Handler) list(c *gin.Context) {
 	for i, r := range items {
 		out[i] = toResponse(&r)
 	}
-	h.fillCommentCounts(out)
+	h.enrich(out)
 	response.Paged(c, out, pag)
 }
 
@@ -498,14 +587,7 @@ func (h *Handler) get(c *gin.Context) {
 		response.NotFoundMsg(c, "内容不存在")
 		return
 	}
-	response.OK(c, h.responseWithComments(r))
-}
-
-func (h *Handler) responseWithComments(r *models.RecentlyModel) recentlyResponse {
-	resp := toResponse(r)
-	cnt, _ := h.svc.CountCommentsByRefID(r.ID, h.shouldAuditComment())
-	resp.Comments = cnt
-	return resp
+	response.OK(c, h.detail(r))
 }
 
 func (h *Handler) listAll(c *gin.Context) {
@@ -518,7 +600,7 @@ func (h *Handler) listAll(c *gin.Context) {
 	for i, r := range items {
 		out[i] = toResponse(&r)
 	}
-	h.fillCommentCounts(out)
+	h.enrich(out)
 	response.OK(c, out)
 }
 
@@ -532,7 +614,7 @@ func (h *Handler) latest(c *gin.Context) {
 		response.NotFoundMsg(c, "内容不存在")
 		return
 	}
-	response.OK(c, h.responseWithComments(r))
+	response.OK(c, h.detail(r))
 }
 
 func (h *Handler) voteUp(c *gin.Context) {
@@ -573,7 +655,7 @@ func (h *Handler) applyAttitude(c *gin.Context, up bool) (AttitudeResult, *model
 	// Socket only: a webhook per vote would make consumers revalidate public
 	// content on every click.
 	if h.hub != nil {
-		h.hub.BroadcastPublic("RECENTLY_UPDATE", h.responseWithComments(r))
+		h.hub.BroadcastPublic("RECENTLY_UPDATE", h.detail(r))
 	}
 	return result, r, true
 }
@@ -604,13 +686,14 @@ func (h *Handler) create(c *gin.Context) {
 		response.InternalError(c, err)
 		return
 	}
+	resp := h.detail(r)
 	if h.hub != nil {
-		h.hub.BroadcastPublic("RECENTLY_CREATE", toResponse(r))
+		h.hub.BroadcastPublic("RECENTLY_CREATE", resp)
 	}
 	if h.webhook != nil {
-		h.webhook.DispatchScoped("RECENTLY_CREATE", toResponse(r), webhook.ScopeToSystem|webhook.ScopeToVisitor)
+		h.webhook.DispatchScoped("RECENTLY_CREATE", resp, webhook.ScopeToSystem|webhook.ScopeToVisitor)
 	}
-	response.Created(c, toResponse(r))
+	response.Created(c, resp)
 }
 
 func (h *Handler) delete(c *gin.Context) {
@@ -647,7 +730,7 @@ func (h *Handler) update(c *gin.Context) {
 		response.NotFoundMsg(c, "内容不存在")
 		return
 	}
-	resp := h.responseWithComments(r)
+	resp := h.detail(r)
 	if h.hub != nil {
 		h.hub.BroadcastPublic("RECENTLY_UPDATE", resp)
 	}

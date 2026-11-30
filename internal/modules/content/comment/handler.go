@@ -29,6 +29,8 @@ type Handler struct {
 	webhook   *webhook.Service
 	logger    *zap.Logger
 	hub       *gateway.Hub
+
+	onRefCommentsChanged func(refType models.RefType, refID string)
 }
 
 func NewHandler(svc *Service, notifySvc *notify.Service, opts ...HandlerOption) *Handler {
@@ -61,6 +63,29 @@ func WithHub(hub *gateway.Hub) HandlerOption {
 	return func(h *Handler) {
 		h.hub = hub
 	}
+}
+
+// WithRefCommentsChanged registers a callback fired after the comments of a ref
+// may have changed (create, delete, state change), e.g. to push fresh counts.
+func WithRefCommentsChanged(fn func(refType models.RefType, refID string)) HandlerOption {
+	return func(h *Handler) {
+		h.onRefCommentsChanged = fn
+	}
+}
+
+func (h *Handler) notifyRefCommentsChanged(refType models.RefType, refID string) {
+	if h.onRefCommentsChanged != nil && refID != "" {
+		h.onRefCommentsChanged(refType, refID)
+	}
+}
+
+// commentRef looks up a comment's ref before it is deleted.
+func (h *Handler) commentRef(id string) (models.RefType, string) {
+	var cm models.CommentModel
+	if err := h.svc.db.Select("ref_type, ref_id").First(&cm, "id = ?", id).Error; err != nil {
+		return "", ""
+	}
+	return cm.RefType, cm.RefID
 }
 
 // WithWebhook sets webhook dispatch service for comment events.
@@ -136,6 +161,7 @@ func (h *Handler) emitCommentCreate(cm *models.CommentModel, isAuthenticated, is
 	if cm == nil {
 		return
 	}
+	h.notifyRefCommentsChanged(cm.RefType, cm.RefID)
 
 	publicPayload := legacyCommentPayload(cm, false)
 	adminPayload := legacyCommentPayload(cm, true)
@@ -653,6 +679,7 @@ func (h *Handler) updateState(c *gin.Context) {
 		response.NotFoundMsg(c, "评论不存在")
 		return
 	}
+	h.notifyRefCommentsChanged(cm.RefType, cm.RefID)
 	response.OK(c, toResponse(cm, true))
 }
 
@@ -662,10 +689,12 @@ func (h *Handler) updateStateCompat(c *gin.Context) {
 
 func (h *Handler) delete(c *gin.Context) {
 	id := c.Param("id")
+	refType, refID := h.commentRef(id)
 	if err := h.svc.Delete(id); err != nil {
 		response.InternalError(c, err)
 		return
 	}
+	h.notifyRefCommentsChanged(refType, refID)
 	if h.webhook != nil {
 		h.webhook.DispatchScoped("COMMENT_DELETE", gin.H{"id": id}, webhook.ScopeToSystem|webhook.ScopeToVisitor)
 	}
@@ -687,10 +716,12 @@ func (h *Handler) batchDelete(c *gin.Context) {
 		if id == "" {
 			continue
 		}
+		refType, refID := h.commentRef(id)
 		if err := h.svc.Delete(id); err != nil {
 			response.InternalError(c, err)
 			return
 		}
+		h.notifyRefCommentsChanged(refType, refID)
 		if h.webhook != nil {
 			h.webhook.DispatchScoped("COMMENT_DELETE", gin.H{"id": id}, webhook.ScopeToSystem|webhook.ScopeToVisitor)
 		}
@@ -714,9 +745,13 @@ func (h *Handler) batchUpdateState(c *gin.Context) {
 		if id == "" {
 			continue
 		}
-		if _, err := h.svc.UpdateState(id, body.State); err != nil {
+		cm, err := h.svc.UpdateState(id, body.State)
+		if err != nil {
 			response.InternalError(c, err)
 			return
+		}
+		if cm != nil {
+			h.notifyRefCommentsChanged(cm.RefType, cm.RefID)
 		}
 	}
 	response.NoContent(c)

@@ -269,7 +269,8 @@ func (a *App) registerRoutes(rc *pkgredis.Client) {
 	post.NewHandler(postSvc, notifySvc, webhookSvc, macroSvc, a.hub).RegisterRoutes(api, authMW)
 	note.NewHandler(note.NewService(db), notifySvc, webhookSvc, macroSvc, a.hub).RegisterRoutes(api, authMW)
 	page.NewHandler(pageSvc, a.hub, webhookSvc, macroSvc).RegisterRoutes(api, authMW)
-	recently.NewHandler(recently.NewService(db, rc.Raw()), cfgSvc, a.hub, webhookSvc).RegisterRoutes(api, authMW)
+	recentlyHandler := recently.NewHandler(recently.NewService(db, rc.Raw()), cfgSvc, a.hub, webhookSvc)
+	recentlyHandler.RegisterRoutes(api, authMW)
 	draft.NewHandler(draft.NewService(db), webhookSvc).RegisterRoutes(api, authMW)
 
 	// Taxonomy
@@ -283,6 +284,7 @@ func (a *App) registerRoutes(rc *pkgredis.Client) {
 		comment.WithLogger(a.logger),
 		comment.WithHub(a.hub),
 		comment.WithWebhook(webhookSvc),
+		comment.WithRefCommentsChanged(recentlyHandler.NotifyCommentsChanged),
 	).RegisterRoutes(api, authMW)
 
 	// Extras
