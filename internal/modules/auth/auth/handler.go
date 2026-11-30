@@ -251,6 +251,7 @@ func (h *Handler) session(c *gin.Context) {
 		"image":             user.Avatar,
 		"handle":            user.Username,
 		"isOwner":           true,
+		"role":              "owner",
 		"providerAccountId": providerAccountID,
 		"provider":          provider,
 		"providerId":        provider,
