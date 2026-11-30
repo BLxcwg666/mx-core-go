@@ -36,7 +36,7 @@ func (h *Handler) appendIPLocation(commentID, ip string) {
 	if location == "" {
 		return
 	}
-	if err := h.svc.db.Model(&models.CommentModel{}).Where("id = ?", commentID).Update("location", location).Error; err != nil {
+	if err := h.svc.db.Model(&models.CommentModel{}).Where("id = ?", commentID).UpdateColumn("location", location).Error; err != nil {
 		h.logger.Warn("save comment ip location failed", zap.String("id", commentID), zap.Error(err))
 	}
 }

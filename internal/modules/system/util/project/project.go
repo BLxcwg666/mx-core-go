@@ -135,7 +135,7 @@ func (s *Service) Update(id string, dto *UpdateProjectDTO) (*models.ProjectModel
 	if dto.Text != nil {
 		updates["text"] = *dto.Text
 	}
-	return p, s.db.Model(p).Updates(updates).Error
+	return p, models.ApplyUpdates(s.db.Model(p), updates)
 }
 
 func (s *Service) Delete(id string) error {

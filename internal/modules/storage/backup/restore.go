@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mx-space/core/internal/config"
+	"github.com/mx-space/core/internal/database"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -141,6 +142,9 @@ func RestoreFromZip(db *gorm.DB, zr *zip.Reader) error {
 	}
 	if err := importLegacyEmailTemplates(tx, zr); err != nil {
 		return err
+	}
+	if err := database.RepairData(tx); err != nil {
+		return fmt.Errorf("repair restored data failed: %w", err)
 	}
 	if err := tx.Commit().Error; err != nil {
 		return err

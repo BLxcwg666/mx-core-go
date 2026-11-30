@@ -75,7 +75,7 @@ func refreshPostImages(db *gorm.DB) {
 	}
 	for _, row := range rows {
 		next := rebuildImages(row.Text, row.Images)
-		_ = db.Model(&models.PostModel{}).Where("id = ?", row.ID).Update("images", next).Error
+		_ = db.Model(&models.PostModel{}).Where("id = ?", row.ID).UpdateColumn("images", next).Error
 	}
 }
 
@@ -86,7 +86,7 @@ func refreshNoteImages(db *gorm.DB) {
 	}
 	for _, row := range rows {
 		next := rebuildImages(row.Text, row.Images)
-		_ = db.Model(&models.NoteModel{}).Where("id = ?", row.ID).Update("images", next).Error
+		_ = db.Model(&models.NoteModel{}).Where("id = ?", row.ID).UpdateColumn("images", next).Error
 	}
 }
 
@@ -97,7 +97,7 @@ func refreshPageImages(db *gorm.DB) {
 	}
 	for _, row := range rows {
 		next := rebuildImages(row.Text, row.Images)
-		_ = db.Model(&models.PageModel{}).Where("id = ?", row.ID).Update("images", next).Error
+		_ = db.Model(&models.PageModel{}).Where("id = ?", row.ID).UpdateColumn("images", next).Error
 	}
 }
 

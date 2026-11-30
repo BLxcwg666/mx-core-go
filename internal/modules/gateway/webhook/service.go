@@ -107,7 +107,7 @@ func (s *Service) Update(id string, dto *UpdateWebhookDTO) (*models.WebhookModel
 		}
 		updates["secret"] = secret
 	}
-	if err := s.db.Model(w).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(w), updates); err != nil {
 		return nil, err
 	}
 	updated, err := s.GetByID(id)

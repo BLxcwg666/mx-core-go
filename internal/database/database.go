@@ -142,6 +142,9 @@ func migrate(db *gorm.DB) error {
 		}
 	}
 
+	if err := RepairData(db); err != nil {
+		return err
+	}
 	return backfillUserLastSeen(db)
 }
 

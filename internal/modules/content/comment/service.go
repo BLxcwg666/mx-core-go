@@ -9,6 +9,7 @@ import (
 	"github.com/mx-space/core/internal/pkg/pagination"
 	"github.com/mx-space/core/internal/pkg/response"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Service struct{ db *gorm.DB }
@@ -475,7 +476,7 @@ func (s *Service) UpdateState(id string, state models.CommentState) (*models.Com
 	if err != nil || c == nil {
 		return c, err
 	}
-	return c, s.db.Model(c).Update("state", state).Error
+	return c, s.db.Model(c).Omit(clause.Associations).UpdateColumn("state", state).Error
 }
 
 func (s *Service) Delete(id string) error {

@@ -14,6 +14,7 @@ import (
 	"github.com/mx-space/core/internal/pkg/pagination"
 	"github.com/mx-space/core/internal/pkg/response"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type CreateDraftDTO struct {
@@ -237,7 +238,7 @@ func (s *Service) Update(id string, dto *UpdateDraftDTO) (*models.DraftModel, er
 		updates["type_specific_data"] = string(raw)
 	}
 
-	return d, s.db.Model(d).Updates(updates).Error
+	return d, s.db.Model(d).Omit(clause.Associations).Updates(updates).Error
 }
 
 // Publish copies the draft content to the referenced article, or creates a new one.
@@ -294,7 +295,7 @@ func (s *Service) Publish(id string) (string, error) {
 		return "", fmt.Errorf("unknown ref_type: %s", d.RefType)
 	}
 
-	s.db.Model(d).Update("published_version", d.Version)
+	s.db.Model(d).Omit(clause.Associations).Update("published_version", d.Version)
 
 	return targetID, nil
 }
@@ -346,7 +347,7 @@ func (s *Service) RestoreVersion(draftID string, version int) (*models.DraftMode
 		raw, _ := json.Marshal(snapshot.TypeSpecificData)
 		updates["type_specific_data"] = string(raw)
 	}
-	return d, s.db.Model(d).Updates(updates).Error
+	return d, s.db.Model(d).Omit(clause.Associations).Updates(updates).Error
 }
 
 func (s *Service) GetHistoryVersion(draftID string, version int) (*models.DraftHistoryModel, error) {

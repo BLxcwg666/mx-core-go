@@ -13,6 +13,7 @@ import (
 	"github.com/mx-space/core/internal/pkg/response"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Service struct {
@@ -260,6 +261,7 @@ func (s *Service) Create(dto *CreateNoteDTO) (*models.NoteModel, error) {
 		}
 		if dto.Created != nil && !dto.Created.IsZero() {
 			note.CreatedAt = *dto.Created
+			note.UpdatedAt = *dto.Created
 		}
 		if dto.IsPublished != nil {
 			note.IsPublished = *dto.IsPublished
@@ -391,7 +393,7 @@ func (s *Service) Update(id string, dto *UpdateNoteDTO) (*models.NoteModel, erro
 		}
 	}
 
-	if err := s.db.Model(note).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(note).Omit(clause.Associations), updates); err != nil {
 		return nil, err
 	}
 	return s.GetByID(note.ID)

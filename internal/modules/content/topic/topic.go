@@ -93,14 +93,14 @@ func (s *Service) Update(id string, dto *UpdateTopicDTO) (*models.TopicModel, er
 	if dto.Icon != nil {
 		updates["icon"] = *dto.Icon
 	}
-	if err := s.db.Model(t).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(t), updates); err != nil {
 		return nil, err
 	}
 	return s.GetByID(id)
 }
 
 func (s *Service) Delete(id string) error {
-	s.db.Model(&models.NoteModel{}).Where("topic_id = ?", id).Update("topic_id", nil)
+	s.db.Model(&models.NoteModel{}).Where("topic_id = ?", id).UpdateColumn("topic_id", nil)
 	return s.db.Delete(&models.TopicModel{}, "id = ?", id).Error
 }
 

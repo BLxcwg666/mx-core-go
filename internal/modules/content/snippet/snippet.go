@@ -245,7 +245,7 @@ func (s *Service) Update(id string, dto *UpdateSnippetDTO) (*models.SnippetModel
 		}
 		updates["secret"] = secret
 	}
-	if err := s.db.Model(item).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(item), updates); err != nil {
 		return nil, err
 	}
 	return s.GetByID(id)

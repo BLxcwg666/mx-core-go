@@ -153,7 +153,7 @@ func (s *Service) Update(id string, dto *UpdateLinkDTO) (*models.LinkModel, erro
 	if dto.Email != nil {
 		updates["email"] = *dto.Email
 	}
-	return l, s.db.Model(l).Updates(updates).Error
+	return l, models.ApplyUpdates(s.db.Model(l), updates)
 }
 
 func (s *Service) Delete(id string) error {

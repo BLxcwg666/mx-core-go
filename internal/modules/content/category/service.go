@@ -360,7 +360,7 @@ func (s *Service) Update(id string, dto *UpdateCategoryDTO) (*models.CategoryMod
 	if dto.Type != nil {
 		updates["type"] = *dto.Type
 	}
-	if err := s.db.Model(cat).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(cat), updates); err != nil {
 		return nil, err
 	}
 	return s.GetByID(id)

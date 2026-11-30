@@ -154,7 +154,7 @@ func (h *Handler) export(c *gin.Context) {
 	for _, p := range posts {
 		meta := map[string]any{
 			"created":  p.CreatedAt,
-			"modified": p.UpdatedAt,
+			"modified": models.LastModified(p.CreatedAt, p.UpdatedAt),
 			"title":    p.Title,
 			"slug":     chooseFirstNonEmpty(p.Slug, p.Title),
 			"oid":      p.ID,
@@ -176,7 +176,7 @@ func (h *Handler) export(c *gin.Context) {
 	for _, n := range notes {
 		meta := map[string]any{
 			"created":   n.CreatedAt,
-			"modified":  n.UpdatedAt,
+			"modified":  models.LastModified(n.CreatedAt, n.UpdatedAt),
 			"title":     n.Title,
 			"slug":      fmt.Sprintf("%d", n.NID),
 			"oid":       n.ID,
@@ -197,7 +197,7 @@ func (h *Handler) export(c *gin.Context) {
 	for _, pg := range pages {
 		meta := map[string]any{
 			"created":   pg.CreatedAt,
-			"modified":  pg.UpdatedAt,
+			"modified":  models.LastModified(pg.CreatedAt, pg.UpdatedAt),
 			"title":     pg.Title,
 			"slug":      chooseFirstNonEmpty(pg.Slug, pg.Title),
 			"oid":       pg.ID,

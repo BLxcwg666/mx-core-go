@@ -145,7 +145,7 @@ func Revoke(db *gorm.DB, userID, sessionID string) error {
 	now := time.Now()
 	res := db.Model(&models.UserSession{}).
 		Where("id = ? AND user_id = ? AND revoked_at IS NULL", sessionID, userID).
-		Update("revoked_at", &now)
+		UpdateColumn("revoked_at", &now)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -176,5 +176,5 @@ func RevokeAllExcept(db *gorm.DB, userID, keepSessionID string) error {
 	if strings.TrimSpace(keepSessionID) != "" {
 		query = query.Where("id <> ?", keepSessionID)
 	}
-	return query.Update("revoked_at", &now).Error
+	return query.UpdateColumn("revoked_at", &now).Error
 }

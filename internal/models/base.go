@@ -25,6 +25,23 @@ func NullableModified(created, updated time.Time) *time.Time {
 	return &modifiedAt
 }
 
+// LastModified is the time a row last changed: updated when it is a real edit, else created.
+func LastModified(created, updated time.Time) time.Time {
+	if modified := NullableModified(created, updated); modified != nil {
+		return *modified
+	}
+	return created
+}
+
+// ApplyUpdates runs tx.Updates only when there is something to change: GORM still writes
+// updated_at for an empty map, which would mark an untouched row as modified.
+func ApplyUpdates(tx *gorm.DB, updates map[string]interface{}) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	return tx.Updates(updates).Error
+}
+
 func (b *Base) BeforeCreate(tx *gorm.DB) error {
 	if b.ID == "" {
 		b.ID = uuid.New().String()

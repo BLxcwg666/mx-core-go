@@ -13,6 +13,11 @@ import (
 )
 
 func snippetToAggregateDoc(s *models.SnippetModel) map[string]interface{} {
+	// A plain nil (not a typed nil pointer) so compareValues/valuesEqual treat it as missing.
+	var updated interface{}
+	if modified := models.NullableModified(s.CreatedAt, s.UpdatedAt); modified != nil {
+		updated = *modified
+	}
 	return map[string]interface{}{
 		"_id":       s.ID,
 		"id":        s.ID,
@@ -28,7 +33,7 @@ func snippetToAggregateDoc(s *models.SnippetModel) map[string]interface{} {
 		"method":    s.Method,
 		"built_in":  s.BuiltIn,
 		"created":   s.CreatedAt,
-		"updated":   s.UpdatedAt,
+		"updated":   updated,
 	}
 }
 

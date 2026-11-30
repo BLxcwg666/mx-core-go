@@ -46,33 +46,33 @@ func buildSitemap(db *gorm.DB, cfgSvc *configs.Service) (string, error) {
 	})
 
 	var posts []models.PostModel
-	db.Where("is_published = ?", true).Select("slug, updated_at").Find(&posts)
+	db.Where("is_published = ?", true).Select("slug, created_at, updated_at").Find(&posts)
 	for _, p := range posts {
 		urls = append(urls, sitemapURL{
 			Loc:        fmt.Sprintf("%s/posts/%s", base, p.Slug),
-			LastMod:    p.UpdatedAt,
+			LastMod:    models.LastModified(p.CreatedAt, p.UpdatedAt),
 			ChangeFreq: "weekly",
 			Priority:   0.8,
 		})
 	}
 
 	var notes []models.NoteModel
-	db.Where("is_published = ?", true).Select("n_id, updated_at").Find(&notes)
+	db.Where("is_published = ?", true).Select("n_id, created_at, updated_at").Find(&notes)
 	for _, n := range notes {
 		urls = append(urls, sitemapURL{
 			Loc:        fmt.Sprintf("%s/notes/%d", base, n.NID),
-			LastMod:    n.UpdatedAt,
+			LastMod:    models.LastModified(n.CreatedAt, n.UpdatedAt),
 			ChangeFreq: "monthly",
 			Priority:   0.6,
 		})
 	}
 
 	var pages []models.PageModel
-	db.Select("slug, updated_at").Find(&pages)
+	db.Select("slug, created_at, updated_at").Find(&pages)
 	for _, pg := range pages {
 		urls = append(urls, sitemapURL{
 			Loc:        fmt.Sprintf("%s/%s", base, pg.Slug),
-			LastMod:    pg.UpdatedAt,
+			LastMod:    models.LastModified(pg.CreatedAt, pg.UpdatedAt),
 			ChangeFreq: "monthly",
 			Priority:   0.5,
 		})

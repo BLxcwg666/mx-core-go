@@ -278,6 +278,7 @@ func (s *Service) Create(dto *CreatePostDTO) (*models.PostModel, error) {
 	}
 	if dto.Created != nil && !dto.Created.IsZero() {
 		post.CreatedAt = *dto.Created
+		post.UpdatedAt = *dto.Created
 	}
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -424,7 +425,7 @@ func (s *Service) Update(id string, dto *UpdatePostDTO) (*models.PostModel, erro
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if len(updates) > 0 {
-			if err := tx.Model(post).Updates(updates).Error; err != nil {
+			if err := tx.Model(post).Omit(clause.Associations).Updates(updates).Error; err != nil {
 				return err
 			}
 		}

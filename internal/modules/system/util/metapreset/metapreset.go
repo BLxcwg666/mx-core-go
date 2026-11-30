@@ -134,7 +134,7 @@ func (h *Handler) ensureBuiltins() {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					if createErr := h.db.Create(&preset).Error; createErr != nil {
 						// If key already exists due legacy/dirty data, upgrade that record to builtin.
-						_ = h.db.Where("`key` = ?", preset.Key).Updates(map[string]interface{}{
+						_ = h.db.Model(&models.MetaPresetModel{}).Where("`key` = ?", preset.Key).Updates(map[string]interface{}{
 							"label":               preset.Label,
 							"type":                preset.Type,
 							"scope":               preset.Scope,
@@ -149,7 +149,8 @@ func (h *Handler) ensureBuiltins() {
 				}
 				continue
 			}
-			_ = h.db.Model(&existing).Updates(map[string]interface{}{
+			// UpdateColumns: syncing the builtin definition on every start is not an edit, so leave updated_at alone.
+			_ = h.db.Model(&existing).UpdateColumns(map[string]interface{}{
 				"label":               preset.Label,
 				"type":                preset.Type,
 				"scope":               preset.Scope,
@@ -434,7 +435,7 @@ func (h *Handler) updateOrder(c *gin.Context) {
 		if strings.TrimSpace(id) == "" {
 			continue
 		}
-		_ = h.db.Model(&models.MetaPresetModel{}).Where("id = ?", id).Update("`order`", i).Error
+		_ = h.db.Model(&models.MetaPresetModel{}).Where("id = ?", id).UpdateColumn("`order`", i).Error
 	}
 
 	var items []models.MetaPresetModel

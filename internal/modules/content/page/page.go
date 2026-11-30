@@ -222,7 +222,7 @@ func (s *Service) Update(id string, dto *UpdatePageDTO) (*models.PageModel, erro
 		}
 		updates["images"] = string(encodedImages)
 	}
-	if err := s.db.Model(p).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(p), updates); err != nil {
 		return nil, err
 	}
 	if oldSlug != "" && s.slugTracker != nil {
@@ -247,7 +247,7 @@ func (s *Service) Delete(id string) error {
 }
 
 func (s *Service) Reorder(id string, order int) (bool, error) {
-	result := s.db.Model(&models.PageModel{}).Where("id = ?", id).Update("order_num", order)
+	result := s.db.Model(&models.PageModel{}).Where("id = ?", id).UpdateColumn("order_num", order)
 	return result.RowsAffected > 0, result.Error
 }
 

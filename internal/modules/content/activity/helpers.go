@@ -20,7 +20,7 @@ func compactPost(p models.PostModel) gin.H {
 		"title":      p.Title,
 		"slug":       p.Slug,
 		"created":    p.CreatedAt,
-		"modified":   p.UpdatedAt,
+		"modified":   models.NullableModified(p.CreatedAt, p.UpdatedAt),
 		"categoryId": p.CategoryID,
 		"category":   nil,
 	}
@@ -42,7 +42,7 @@ func compactNote(n models.NoteModel) gin.H {
 		"title":    n.Title,
 		"nid":      n.NID,
 		"created":  n.CreatedAt,
-		"modified": n.UpdatedAt,
+		"modified": models.NullableModified(n.CreatedAt, n.UpdatedAt),
 		"mood":     n.Mood,
 		"weather":  n.Weather,
 		"bookmark": n.Bookmark,

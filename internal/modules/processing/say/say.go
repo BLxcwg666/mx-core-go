@@ -101,7 +101,7 @@ func (s *Service) Update(id string, dto *UpdateSayDTO) (*models.SayModel, error)
 	if dto.Author != nil {
 		updates["author"] = *dto.Author
 	}
-	if err := s.db.Model(item).Updates(updates).Error; err != nil {
+	if err := models.ApplyUpdates(s.db.Model(item), updates); err != nil {
 		return nil, err
 	}
 	return s.GetByID(id)

@@ -31,7 +31,7 @@ type tokenResponse struct {
 	ID      string     `json:"id"`
 	Name    string     `json:"name"`
 	Token   string     `json:"token"`
-	Expired *time.Time `json:"expired"`
+	Expired *time.Time `json:"expired,omitempty"`
 	Created time.Time  `json:"created"`
 }
 
