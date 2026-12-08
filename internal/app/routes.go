@@ -85,7 +85,7 @@ func (a *App) registerRoutes(rc *pkgredis.Client) {
 	appInfo := gin.H{
 		"name":     "mx-space-core",
 		"author":   "libxcnya.so <me@xcnya.cn> / Innei <https://innei.in>",
-		"version":  "2.2.0",
+		"version":  "2.3.0",
 		"homepage": "https://github.com/BLxcwg666/mx-core-go",
 		"issues":   "https://github.com/BLxcwg666/mx-core-go/issues",
 	}
