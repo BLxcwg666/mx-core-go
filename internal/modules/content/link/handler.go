@@ -76,26 +76,40 @@ func (h *Handler) canApply(c *gin.Context) {
 	response.OK(c, gin.H{"can": canApply})
 }
 
-// GET /links?state=N
+// GET /links?state=N&type=N
 func (h *Handler) list(c *gin.Context) {
 	q := pagination.FromContext(c)
 	isAdmin := middleware.IsAuthenticated(c)
 
+	stateVal, ok := optionalIntQuery(c, "state")
+	if !ok {
+		response.BadRequest(c, "invalid state")
+		return
+	}
+	typeVal, ok := optionalIntQuery(c, "type")
+	if !ok {
+		response.BadRequest(c, "invalid type")
+		return
+	}
+
 	var stateFilter *models.LinkState
-	stateStr := c.Query("state")
-	if stateStr != "" {
-		var stateVal models.LinkState
-		fmt.Sscanf(stateStr, "%d", &stateVal)
-		if !isAdmin && stateVal != models.LinkPass {
-			stateVal = models.LinkPass
+	if stateVal != nil {
+		state := models.LinkState(*stateVal)
+		if !isAdmin && state != models.LinkPass {
+			state = models.LinkPass
 		}
-		stateFilter = &stateVal
+		stateFilter = &state
 	} else if !isAdmin {
 		passState := models.LinkPass
 		stateFilter = &passState
 	}
+	var typeFilter *models.LinkType
+	if typeVal != nil {
+		linkType := models.LinkType(*typeVal)
+		typeFilter = &linkType
+	}
 
-	items, pag, err := h.svc.List(q, stateFilter)
+	items, pag, err := h.svc.List(q, stateFilter, typeFilter)
 	if err != nil {
 		response.InternalError(c, err)
 		return
@@ -107,19 +121,58 @@ func (h *Handler) list(c *gin.Context) {
 	response.Paged(c, out, pag)
 }
 
-// GET /links/all
+// GET /links/all?state=N&type=N
 func (h *Handler) listAll(c *gin.Context) {
-	items, err := h.svc.ListAllVisible()
+	isAdmin := middleware.IsAuthenticated(c)
+
+	stateVal, ok := optionalIntQuery(c, "state")
+	if !ok {
+		response.BadRequest(c, "invalid state")
+		return
+	}
+	typeVal, ok := optionalIntQuery(c, "type")
+	if !ok {
+		response.BadRequest(c, "invalid type")
+		return
+	}
+
+	var stateFilter *models.LinkState
+	if stateVal != nil {
+		state := models.LinkState(*stateVal)
+		if !isAdmin && !isPublicLinkState(state) {
+			response.OK(c, []linkResponse{})
+			return
+		}
+		stateFilter = &state
+	}
+	var typeFilter *models.LinkType
+	if typeVal != nil {
+		linkType := models.LinkType(*typeVal)
+		typeFilter = &linkType
+	}
+
+	items, err := h.svc.ListAll(stateFilter, typeFilter)
 	if err != nil {
 		response.InternalError(c, err)
 		return
 	}
-	isAdmin := middleware.IsAuthenticated(c)
 	out := make([]linkResponse, len(items))
 	for i, l := range items {
 		out[i] = toResponse(&l, isAdmin)
 	}
 	response.OK(c, out)
+}
+
+func optionalIntQuery(c *gin.Context, key string) (*int, bool) {
+	raw := strings.TrimSpace(c.Query(key))
+	if raw == "" {
+		return nil, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return nil, false
+	}
+	return &n, true
 }
 
 // GET /links/state — count by state

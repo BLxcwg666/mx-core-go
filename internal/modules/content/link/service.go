@@ -49,23 +49,44 @@ func NewServiceWithLogger(db *gorm.DB, logger *zap.Logger) *Service {
 	return s
 }
 
-func (s *Service) List(q pagination.Query, state *models.LinkState) ([]models.LinkModel, response.Pagination, error) {
+func (s *Service) List(q pagination.Query, state *models.LinkState, linkType *models.LinkType) ([]models.LinkModel, response.Pagination, error) {
 	tx := s.db.Model(&models.LinkModel{}).Order("created_at DESC")
 	if state != nil {
 		tx = tx.Where("state = ?", *state)
+	}
+	if linkType != nil {
+		tx = tx.Where("type = ?", *linkType)
 	}
 	var items []models.LinkModel
 	pag, err := pagination.Paginate(tx, q, &items)
 	return items, pag, err
 }
 
-// ListAllVisible returns all publicly visible links.
-func (s *Service) ListAllVisible() ([]models.LinkModel, error) {
+var hiddenLinkStates = []models.LinkState{models.LinkAudit, models.LinkReject}
+
+func isPublicLinkState(state models.LinkState) bool {
+	for _, hidden := range hiddenLinkStates {
+		if state == hidden {
+			return false
+		}
+	}
+	return true
+}
+
+// ListAll returns all links in the given state (or all publicly visible links when state is nil),
+// optionally restricted to one link type.
+func (s *Service) ListAll(state *models.LinkState, linkType *models.LinkType) ([]models.LinkModel, error) {
+	tx := s.db.Model(&models.LinkModel{}).Order("created_at DESC")
+	if state != nil {
+		tx = tx.Where("state = ?", *state)
+	} else {
+		tx = tx.Where("state NOT IN ?", hiddenLinkStates)
+	}
+	if linkType != nil {
+		tx = tx.Where("type = ?", *linkType)
+	}
 	var items []models.LinkModel
-	err := s.db.
-		Where("state NOT IN ?", []models.LinkState{models.LinkAudit, models.LinkReject}).
-		Order("created_at DESC").
-		Find(&items).Error
+	err := tx.Find(&items).Error
 	return items, err
 }
 
